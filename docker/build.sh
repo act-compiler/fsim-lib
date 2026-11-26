@@ -5,17 +5,20 @@ set -euo pipefail
 cd "$(dirname "$0")"
 source ./fsim-env.env
 
-# Refuse a non-x86_64 host
-[ "$(uname -m)" = x86_64 ] || {
-  echo "Error: fsim-lib runs on x86_64 only, not $(uname -m)"
-  exit 1
-}
+# Detect architecture
+case "$(uname -m)" in
+  x86_64) ARCH="amd64" ;;
+  *)
+    echo "Error: Unsupported architecture: $(uname -m)"
+    exit 1
+    ;;
+esac
 DOCKERFILE="Dockerfile"
-IMAGE_NAME="fsim-lib:latest-amd64"
+IMAGE_NAME="fsim-lib:latest-${ARCH}"
 BASE_OS="ubuntu:24.04"
 # The env image to pull, and the one --env builds
-ENV_IMAGE_NAME="devanshdvj/fsim-lib-env:${FSIM_ENV_TAG}-amd64"
-ENV_BUILD_IMAGE_NAME="devanshdvj/fsim-lib-env:${FSIM_ENV_BUILD_TAG}-amd64"
+ENV_IMAGE_NAME="devanshdvj/fsim-lib-env:${FSIM_ENV_TAG}-${ARCH}"
+ENV_BUILD_IMAGE_NAME="devanshdvj/fsim-lib-env:${FSIM_ENV_BUILD_TAG}-${ARCH}"
 # The CPU tarballs the env bakes in, from the library's dist/
 DIST_DIR="../fsim/third_party/dist"
 
@@ -178,18 +181,18 @@ for f in "${TARBALLS[@]}"; do
   done
 done
 
-# Build one stage of the Dockerfile as an image, with no provenance or SBOM attestation to push
-build_stage() {
+# Build the env image: the Dockerfile above its local block
+build_env() {
   echo
-  echo "Building $2..."
-  docker build -f "${DOCKERFILE}" --target "$1" -t "$2" --provenance=false --sbom=false --build-arg OS="${BASE_OS}" \
-    --build-arg FSIM_ENV_IMAGE="${ENV_IMAGE_NAME}" --build-arg FSIM_ENV_TAG="${FSIM_ENV_BUILD_TAG}" \
-    --build-context dist="${DIST_CTX}" .
+  echo "Building $1..."
+  sed '/^# ==== local ====$/,$d' "${DOCKERFILE}" |
+    docker build -f - -t "$1" --provenance=false --sbom=false --build-arg OS="${BASE_OS}" \
+      --build-arg FSIM_ENV_TAG="${FSIM_ENV_BUILD_TAG}" --build-context dist="${DIST_CTX}" .
 }
 
 # The env alone, or the local stage on it
 if [ "${ENV_ONLY}" -eq 1 ]; then
-  build_stage env "${IMAGE_NAME}"
+  build_env "${IMAGE_NAME}"
 else
   # The env: local, pulled, else built if it is the Dockerfile's own
   if ! docker image inspect "${ENV_IMAGE_NAME}" >/dev/null 2>&1 && ! docker pull "${ENV_IMAGE_NAME}"; then
@@ -199,9 +202,12 @@ else
     fi
     echo "Cannot pull ${ENV_IMAGE_NAME}: building it here."
     [ "${#MISSING[@]}" -eq 0 ] || echo "Warning: fsim/third_party/dist/ lacks ${MISSING[*]}, so the env holds no copy of them."
-    build_stage env "${ENV_IMAGE_NAME}"
+    build_env "${ENV_IMAGE_NAME}"
   fi
-  build_stage local "${IMAGE_NAME}"
+  # Build
+  echo
+  echo "Building ${IMAGE_NAME}..."
+  docker build -f "${DOCKERFILE}" -t "${IMAGE_NAME}" --build-arg OS="${BASE_OS}" --build-context fsim-env="docker-image://${ENV_IMAGE_NAME}" .
 fi
 
 # Prune dangling images

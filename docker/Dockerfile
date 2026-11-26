@@ -1,15 +1,9 @@
-# Two stages, which build.sh picks with --target:
-#   env    the published devanshdvj/fsim-lib-env, open-source parts only
-#   local  the env image plus neuronx-cc and nki from AWS's index, never published
-# OS image; build.sh passes BASE_OS (a CUDA image works too)
-ARG OS=ubuntu:24.04
-# The env image local builds on, the env stage unless build.sh passes one
-ARG FSIM_ENV_IMAGE=env
-
 # ==== base ====
 # Shared base: system packages, node, conda, rust, formatters, entrypoint.
 # A block runs from its marker to the next; derive.sh drops untaken ones.
-FROM ${OS} AS env
+# OS image; build.sh passes BASE_OS (a CUDA image works too)
+ARG OS=ubuntu:24.04
+FROM ${OS}
 ARG TARGETARCH
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -88,8 +82,9 @@ WORKDIR /workspace
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 
 # ==== local ====
-# The env image plus neuronx-cc and nki, from AWS's index alone, no deps.
-FROM ${FSIM_ENV_IMAGE} AS local
+# The env image, passed as fsim-env, plus neuronx-cc and nki.
+# build.sh --env builds the lines above this marker as the env image.
+FROM fsim-env AS local
 
 # Neuron SDK 2.32.0's compiler and nki; pip check finds a missing dep
 ARG NEURONX_CC_VERSION=2.27.5334.0
