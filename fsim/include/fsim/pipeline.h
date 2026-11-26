@@ -43,14 +43,18 @@ struct Stats {
   }
 };
 
+// Each sample's input set: a seeded uniform draw, or sample k's k mod M.
+enum class Sampling { random, modulo };
+
 // Run-time knobs; an unset one takes the library's default.
 struct Knobs {
   std::optional<uint32_t> trigger;     // soft trigger op count, default 10000
   std::optional<uint32_t> threads;     // compile thread count, default 4
   std::optional<uint32_t> num_samples; // samples per run, default 1
+  std::optional<Sampling> sampling;    // each sample's input set, default random
 
-  // Consumes --trigger N, --overlap T and --num-samples N from argv and keeps them for every
-  // pipeline; returns the new argc. A bad value, or a knob this build lacks,
+  // Consumes --trigger N, --overlap T, --num-samples N and --sampling S from argv and keeps
+  // them for every pipeline; returns the new argc. A bad value, or a knob this build lacks,
   // prints the refusal and exits 1.
   static int parse(int argc, char **argv);
 };
@@ -85,6 +89,8 @@ public:
   // The run: N samples in batches of B, each later batch a replay.
   // N, the --num-samples sample count.
   static uint32_t num_samples();
+  // The --sampling choice of each sample's input set.
+  static Sampling sampling();
   // B, the batch size for --num-samples N and one sample's state.
   // Throws when one sample passes the host's or the device's limit.
   static uint32_t batch_size(const Runtime &runtime, const std::vector<Tensor> &state);

@@ -6,6 +6,7 @@ The common simulation library: a static C++ library that compiles StableHLO modu
   - `runtime.h`
   - `tensor.h`
   - `pipeline.h`
+  - `batch_loop.h`
 - `src/`: the implementation; no PJRT type leaves it.
 - `passes/`: the pass stage of the `custom-` compilers, and its `fsim-passes` tool.
 - `third_party/`: what `setup.sh` sets up:
@@ -64,17 +65,19 @@ The variants flush and run as follows:
 Outside `overlap`, `submit` runs each module before it returns.
 `Knobs::parse` consumes the run-time knobs from a command line:
 
-| knob              | default | what it sets                                                                      |
-| ----------------- | ------- | --------------------------------------------------------------------------------- |
-| `--trigger N`     | 10000   | the soft trigger op count                                                         |
-| `--overlap T`     | 4       | the compile thread count                                                          |
-| `--num-samples N` | 1       | the samples per run, each one simulation of the driver's trace over its own state |
+| knob              | default  | what it sets                                                                      |
+| ----------------- | -------- | --------------------------------------------------------------------------------- |
+| `--trigger N`     | 10000    | the soft trigger op count                                                         |
+| `--overlap T`     | 4        | the compile thread count                                                          |
+| `--num-samples N` | 1        | the samples per run, each one simulation of the driver's trace over its own state |
+| `--sampling S`    | `random` | how `BatchLoop` picks each sample's input set, `random` or `modulo`               |
 
 Each of these prints the refusal and exits 1:
 
 - a knob the build lacks
 - 0 threads
 - 0 samples
+- a `--sampling` other than `random` or `modulo`
 - a `--num-samples` above 1 outside the `custom-` compilers, whose pass stage runs the vmap pass
 
 A run of `N` samples runs in batches, each `B` samples simulated together, where `B` is the batch size `Pipeline::batch_size(runtime, state)` gives for one sample's state tensors:
@@ -104,6 +107,23 @@ At an `N` above `B`, the pipeline keeps every executable it runs, in submission 
 - A `sync` then hands the samples back, as after a `submit`.
 
 `Pipeline::exclude(ms)` leaves `ms` of a driver's loads and stores out of the run's clock.
+
+`BatchLoop` runs a driver's `N` samples over a pipeline it owns, with its runtime; the driver implements `BatchLoop::Driver`:
+
+- Each sample runs over one of the driver's `M` input sets, which `--sampling`, given by `Pipeline::sampling()`, picks:
+  - `random`, the default: a uniform draw with replacement, from a fixed-seed `std::mt19937_64`, the same on every run with one C++ standard library
+  - `modulo`: sample `k` takes input set `k mod M`, so `--num-samples 1` runs input set 0
+- A longer run's draws extend a shorter one's, under either value.
+- The first batch runs the driver's trace, and at its first instruction the loop:
+  - sizes `B`
+  - draws every sample's input set
+  - loads the batch
+  - builds the pipeline and starts the run's clock
+- Each later batch loads its samples, replays the first's executables and syncs.
+- `N` rounds up to whole batches: extra samples pad the last batch to `B`, and every one is simulated and stored.
+- Every load after the first batch's and every store run outside the run's clock, through `exclude`.
+- Before the first store, every sample's outputs must fit 1 GiB and half the free space of the driver's output directory, or the loop throws.
+- After the last batch it prints the summary line, and `BatchLoop::draws()` gives each simulated sample's input set.
 
 `Pipeline::soft_trigger(ops)` tells a driver whether a graph of `ops` ops, the prologue counted, flushes now.
 `Pipeline::stats()` gives each module's compile and execute ms.
