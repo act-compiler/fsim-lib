@@ -13,8 +13,8 @@
 namespace nki {
 
 constexpr int64_t kPartitions = 128;
-constexpr int64_t kSbufRow = 229376; // 224 KiB per partition
-constexpr int64_t kPsumRow = 16384;  // 8 banks of 2 KiB
+constexpr int64_t kSbufRow = 229376; // 224 KB per partition
+constexpr int64_t kPsumRow = 16384;  // 8 banks of 2 KB
 
 class Accelerator {
 public:

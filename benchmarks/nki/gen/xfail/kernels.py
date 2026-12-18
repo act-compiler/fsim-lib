@@ -68,14 +68,14 @@ def partitions(x):
 
 @nki.jit
 def psum_capacity(w, x):
-    # 4 KiB per partition from 14336, past PSUM's 16384.
+    # 4 KB per partition from 14336, past PSUM's 16384.
     p = nl.ndarray((128, 1024), F32, buffer=nl.psum, address=(0, PSUM - 2048))
     return matmul(w, x, p[:, 0:512])
 
 
 @nki.jit
 def psum_bank(w, x):
-    # A 2 KiB dst from byte 1024 crosses into bank 1.
+    # A 2 KB dst from byte 1024 crosses into bank 1.
     p = nl.ndarray((128, 1024), F32, buffer=nl.psum, address=(0, 0))
     return matmul(w, x, p[:, 256:768])
 

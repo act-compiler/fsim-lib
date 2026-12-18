@@ -122,7 +122,7 @@ At an `N` above `B`, the pipeline keeps every executable it runs, in submission 
 - Each later batch loads its samples, replays the first's executables and syncs.
 - `N` rounds up to whole batches: extra samples pad the last batch to `B`, and every one is simulated and stored.
 - Every load after the first batch's and every store run outside the run's clock, through `exclude`.
-- Before the first store, every sample's outputs must fit 1 GiB and half the free space of the driver's output directory, or the loop throws.
+- Before the first store, every sample's outputs must fit 1 GB and half the free space of the driver's output directory, or the loop throws.
 - After the last batch it prints the summary line, and `BatchLoop::draws()` gives each simulated sample's input set.
 
 `Pipeline::soft_trigger(ops)` tells a driver whether a graph of `ops` ops, the prologue counted, flushes now.

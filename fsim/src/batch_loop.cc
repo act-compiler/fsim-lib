@@ -12,7 +12,7 @@ namespace {
 
 // The draws' fixed seed.
 constexpr uint64_t kSeed = 0;
-// Every simulated sample's outputs together, 1 GiB at most.
+// Every simulated sample's outputs together, 1 GB at most.
 constexpr uintmax_t kOutputCap = uintmax_t{1} << 30;
 
 // Ms a call takes.
