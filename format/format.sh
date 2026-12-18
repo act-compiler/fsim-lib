@@ -1,7 +1,6 @@
 #!/bin/bash
 # Format source files. Skips any formatter not on PATH (and says which).
-# Tree walks list files with git, so ignored files are never touched.
-# Named files are formatted directly, even when git ignores them.
+# In a git work tree, tree walks skip whatever git ignores.
 #   whole tree:   ./format/format.sh
 #   paths/globs:  ./format/format.sh src/ lib/util.py *.rs      (shell expands globs; a single file works too)
 set -euo pipefail
@@ -34,33 +33,70 @@ fmt_file() {
   return 0
 }
 
-# List git's unignored files under the roots matching extension regex $1.
-list_files() {
-  local f
-  git ls-files -z -co --exclude-standard -- "${roots[@]}" |
-    while IFS= read -r -d '' f; do
-      # Regular files only: skip deleted entries and submodule dirs.
-      [[ -f $f && $f =~ \.($1)$ ]] || continue
-      printf '%s\0' "$f"
-    done
-}
+# Directory names every tree walk skips: VCS, build output, deps, Python venv, scratch.
+PRUNE=(! -path "*/.git/*" ! -path "*/target/*" ! -path "*/node_modules/*" ! -path "*/.venv/*" ! -path "./work/*")
+# Project's own skips.
+PRUNE+=()
 
-# Format the listed files with extension regex $2 in one batch.
-fmt_batch() {
-  local label="$1" exts="$2"
-  shift 2
-  echo "[format] $label"
-  list_files "$exts" | xargs -0 -r "$@"
+# List files under the roots matching the find tests in "$@", NUL-separated.
+list_files() {
+  local root f
+  for root in "${roots[@]}"; do
+    # Git tree: tracked and unignored files; an ignored root is walked whole.
+    if [ "$(git -C "$root" rev-parse --is-inside-work-tree 2>/dev/null)" = true ] &&
+      ! git -C "$root" check-ignore -q .; then
+      # shellcheck disable=SC2185 # find reads its paths from stdin
+      git -C "$root" ls-files -z -co --exclude-standard |
+        while IFS= read -r -d '' f; do
+          f="${root%/}/$f"
+          [ -f "$f" ] || continue
+          printf '%s\0' "$f"
+        done | find -files0-from - "$@" "${PRUNE[@]}" -print0
+    else
+      find "$root" "$@" "${PRUNE[@]}" -print0
+    fi
+  done
 }
 
 # Format all matching files under one or more directory roots.
 fmt_tree() {
   local roots=("$@")
-  run_fmt rustfmt fmt_batch rust rs rustfmt --config-path "$FORMAT_DIR" --config skip_children=true
-  run_fmt ruff fmt_batch python py ruff format -q --config "$FORMAT_DIR/pyproject.toml"
-  run_fmt shfmt fmt_batch bash sh shfmt -w -i 2 -ci
-  run_fmt prettier fmt_batch markdown/json/yaml 'md|json|yaml|yml' prettier --write --log-level warn --config "$FORMAT_DIR/.prettierrc.json"
-  run_fmt clang-format fmt_batch c++ 'cpp|cc|h|hpp' clang-format --style="file:$FORMAT_DIR/.clang-format" -i
+  if has rustfmt; then
+    echo "[format] rust"
+    list_files -name "*.rs" |
+      xargs -0 -r rustfmt --config-path "$FORMAT_DIR" --config skip_children=true
+  else
+    echo "[format] skipping rustfmt: not on PATH" >&2
+  fi
+  if has ruff; then
+    echo "[format] python"
+    list_files -name "*.py" |
+      xargs -0 -r ruff format -q --config "$FORMAT_DIR/pyproject.toml"
+  else
+    echo "[format] skipping ruff: not on PATH" >&2
+  fi
+  if has shfmt; then
+    echo "[format] bash"
+    list_files -name "*.sh" | xargs -0 -r shfmt -w -i 2 -ci
+  else
+    echo "[format] skipping shfmt: not on PATH" >&2
+  fi
+  if has prettier; then
+    echo "[format] markdown/json/yaml"
+    list_files \( -name "*.md" -o -name "*.json" -o -name "*.yaml" -o -name "*.yml" \) |
+      xargs -0 -r prettier --write --log-level warn --config "$FORMAT_DIR/.prettierrc.json"
+  else
+    echo "[format] skipping prettier: not on PATH" >&2
+  fi
+  if has clang-format; then
+    mapfile -d '' -t cpp_files < <(list_files \( -name "*.cpp" -o -name "*.cc" -o -name "*.h" -o -name "*.hpp" \))
+    if [ "${#cpp_files[@]}" -gt 0 ]; then
+      echo "[format] c++"
+      clang-format --style="file:$FORMAT_DIR/.clang-format" -i "${cpp_files[@]}"
+    fi
+  else
+    echo "[format] skipping clang-format: not on PATH" >&2
+  fi
 }
 
 # Explicit paths/globs: format just those files and directories, no clean guard.
