@@ -34,9 +34,9 @@ Paths here are relative to the repo root.
   fsim stats: tracing=0.000 overhead=0.066 simulation=0.007 tracing_overhead=0.003 compile_overhead=0.063 wall=0.073 trace=11 modules=1 samples=1 batch_size=1
   ```
 
-- `--trigger`, `--overlap` and `--num-samples` are the library's knobs, and `--sampling` the driver's.
+- `--trigger`, `--overlap`, `--num-samples` and `--sampling` are the library's knobs.
 - `--validate` parses the trace and runs its memory-model checks, which [design.md](design.md) lists, without simulating it.
-- It takes no `--inputs`, `--outputs` or `--sampling`, and ends with `checked records=<n> allocs=<n> bank_unchecked=<n>`.
+- It takes no `--inputs` or `--outputs`, and ends with `checked records=<n> allocs=<n> bank_unchecked=<n>`.
 
 ## Design
 

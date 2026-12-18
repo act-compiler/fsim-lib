@@ -48,6 +48,7 @@ string(TOUPPER "${FSIM_DEVICE_NAME}" FSIM_DEVICE_NAME)
 find_package(Threads REQUIRED)
 
 add_library(fsim STATIC
+  src/batch_loop.cc
   src/compile_options.cc
   src/pipeline.cc
   src/runtime.cc

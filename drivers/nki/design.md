@@ -47,17 +47,17 @@ The benchmarks run in one mode: gen records each case's trace once, and run read
 - `fsim-nki` reads a trace file, or stdin for `-` or no trace, holding stdin's text in memory; the runner always passes the file.
 - `Driver::trace` first scans the trace's text for a `+s(...)` offset, then reads the trace in full.
 - `<inputs>/<name>.bin` holds its input's tensor from each of the case's `M` input sets, back to back.
-- `--sampling S` draws each simulated sample's input set:
+- `--sampling S`, the library's knob, draws each simulated sample's input set:
   - `random`, the default: a uniform draw with replacement over the `M` input sets, from a fixed-seed `std::mt19937_64`, the same on every run with one C++ standard library
   - `modulo`: sample `k` takes input set `k mod M`, so `--num-samples 1` runs input set 0
 - Loading a sample zeroes its state, then reads each input's tensor from its input set.
-- Samples run together in batches of the library's batch size `B`, which `fsim/README.md` defines.
+- fsim's `BatchLoop` runs the samples together in batches of the library's batch size `B`, which `fsim/README.md` defines.
 - The first batch traces; its first instruction builds the library's pipeline over the batch's state and starts the run's clock.
 - Each later batch loads its samples and replays the first's executables.
 - Extra samples pad the last batch to `B`, and every one is simulated and checked.
 - `<outputs>/<name>.bin` holds the output of every simulated sample in order, and `<outputs>/draws.bin` each sample's input-set index as a little-endian uint32, under either `--sampling` value.
-- `fsim-nki` refuses before the first output byte when the outputs pass half the free space of `--outputs`, or 1 GiB.
-- `--trigger`, `--overlap` and `--num-samples` are the library's knobs, and `--sampling` the driver's.
+- The loop refuses before the first output byte when the outputs pass half the free space of `--outputs`, or 1 GiB.
+- `--trigger`, `--overlap`, `--num-samples` and `--sampling` are the library's knobs.
 - An undecoded instruction kind, a bad record or a refused view fails the run loudly.
 
 A run's evaluation log is fsim's summary line, here an `rmsnorm_tkg` case's under `overlap`:
@@ -75,7 +75,7 @@ fsim stats: tracing=0.000 overhead=0.066 simulation=0.007 tracing_overhead=0.003
 `--validate` checks a trace without simulating it:
 
 - It parses each record and runs the memory-model checks below, with instructions left undecoded, no inputs and nothing lowered.
-- It takes no `--inputs`, `--outputs` or `--sampling`.
+- It takes no `--inputs` or `--outputs`.
 - It checks that each `output` names a declared allocation.
 - It ends with one line, `checked records=<n> allocs=<n> bank_unchecked=<n>`.
 - `bank_unchecked` counts the `nc_matmul` dsts whose `+s(...)` offset hides the bank, which a run refuses.
@@ -242,8 +242,9 @@ end
 The driver is a pipeline: `Parser` parses each line into a record, and `Driver` runs it over an `Accelerator` as it arrives.
 Decode is one free function per instruction kind, which the decode table in `src/isa/Instruction.cpp` dispatches by the kind's name.
 Each decode builds an `Instruction` whose `semantics(Accelerator&, Module&)` emits its StableHLO into a `Module`.
-`main.cpp` owns the `Driver` and the `BatchLoop`, the `BatchLoop` owns fsim's `Runtime` and `Pipeline`, and the `Driver` runs the modules through it.
-The `BatchLoop` calls the `Driver`, never the reverse: `Driver::trace` takes its input and upload callbacks.
+`main.cpp` owns the `Driver`, its `Samples` and fsim's `BatchLoop`, which owns fsim's `Runtime` and `Pipeline`; the `Driver` runs the modules through it.
+`Samples` is the driver's side of the loop, a `fsim::BatchLoop::Driver`.
+The `BatchLoop` calls `Samples`, and `Samples` the `Driver`, never the reverse: `Driver::trace` takes its input and upload callbacks.
 Parsing, accelerator state, code generation and instruction semantics each stay in one layer, and each layer includes only those before it:
 
 1. `src/trace/`
@@ -269,9 +270,9 @@ Parsing, accelerator state, code generation and instruction semantics each stay 
 | `src/accelerator/Limits.{h,cpp}`      | the memory-model checks: an allocation within its arena, `nc_matmul`'s arenas and its dst in one PSUM bank                |
 | `src/stablehlo/Module.{h,cpp}`        | `Module`: state parameters, view `read` and `write`, ops, and `text()`, which ends the module and returns its text        |
 | `src/Driver.{h,cpp}`                  | `Driver`: `trace()` over a file or stdin, `validate()`, `resolve`, soft trigger                                           |
-| `src/samples/BatchLoop.{h,cpp}`       | `BatchLoop`: the loop over a run's batches, and replay                                                                    |
-| `src/samples/Inputs.{h,cpp}`          | `Inputs`: the case's input sets, `--sampling`, and a sample's load from its input set                                     |
-| `src/samples/Outputs.{h,cpp}`         | each sample's outputs into `<outputs>/<name>.bin`, after the output cap and disk check, and `draws.bin`                   |
+| `src/samples/Samples.{h,cpp}`         | `Samples`: the `fsim::BatchLoop::Driver` over the `Driver`, `Inputs` and the outputs, and the `oob` check                 |
+| `src/samples/Inputs.{h,cpp}`          | `Inputs`: the case's input sets, and a sample's load from its input set                                                   |
+| `src/samples/Outputs.{h,cpp}`         | a sample's output bytes, its outputs into `<outputs>/<name>.bin`, and `draws.bin`                                         |
 | `src/main.cpp`                        | the `fsim-nki` command line                                                                                               |
 | `CMakeLists.txt`                      | `add_subdirectory(../../fsim)`, links `fsim`                                                                              |
 
@@ -352,7 +353,7 @@ Control and state:
 - The suite reaches `reduce_cmd=reset_reduce` with a `reduce_res` in `activation` and `tensor_scalar_reduce`, through attention_cte and qkv_cte.
 - `tensor_scalar_reduce` reduces into `accumulator_regs` from `data`'s partition start, and its `reduce_res` reads them from its own, as nki.simulate does.
 - Each instruction runs as its record arrives, and `instructionCounter_` counts them for the summary's `trace`.
-- After `end`, the driver ends the trace, prints the summary and submits; its batch loop syncs and stores the outputs.
+- After `end`, the driver ends the trace, prints the summary and submits; fsim's batch loop syncs and stores the outputs.
 
 ## Memory and dtypes
 

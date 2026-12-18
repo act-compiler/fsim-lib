@@ -54,6 +54,16 @@ uint32_t count(std::string_view knob, const char *text) {
   return value;
 }
 
+// Parses --sampling; refuses anything but random or modulo.
+Sampling choice(std::string_view knob, const char *text) {
+  std::string_view name = text ? text : "";
+  if (name == "random")
+    return Sampling::random;
+  if (name == "modulo")
+    return Sampling::modulo;
+  refuse(std::string(knob) + " takes random or modulo, not '" + std::string(name) + "'");
+}
+
 #ifdef FSIM_VARIANT_OVERLAP
 // One submitted module, from text to executable.
 struct Module {
@@ -456,6 +466,8 @@ int Knobs::parse(int argc, char **argv) {
       knobs.threads = count(arg, argv[++i]);
     else if (arg == "--num-samples")
       knobs.num_samples = count(arg, argv[++i]);
+    else if (arg == "--sampling")
+      knobs.sampling = choice(arg, argv[++i]);
     else
       argv[kept++] = argv[i];
   }
@@ -518,6 +530,10 @@ uint32_t Pipeline::batch_size(const Runtime &runtime, const std::vector<Tensor> 
 
 uint32_t Pipeline::num_samples() {
   return knobs.num_samples.value_or(1);
+}
+
+Sampling Pipeline::sampling() {
+  return knobs.sampling.value_or(Sampling::random);
 }
 
 Pipeline::~Pipeline() = default;

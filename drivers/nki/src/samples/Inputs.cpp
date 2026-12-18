@@ -2,23 +2,12 @@
 
 #include <filesystem>
 #include <fstream>
-#include <random>
 #include <stdexcept>
 #include <utility>
 
 namespace nki {
 
-namespace {
-
-// The draws' fixed seed.
-constexpr uint64_t kSeed = 0;
-
-} // namespace
-
-Inputs::Inputs(std::string dir, const std::string &sampling)
-    : dir_(std::move(dir)), modulo_(sampling == "modulo") {
-  if (!modulo_ && sampling != "random")
-    throw std::runtime_error("--sampling takes random or modulo, not '" + sampling + "'");
+Inputs::Inputs(std::string dir) : dir_(std::move(dir)) {
 }
 
 void Inputs::add(const Alloc &a) {
@@ -43,28 +32,13 @@ void Inputs::add(const Alloc &a) {
   allocs_.push_back(a);
 }
 
-void Inputs::draw(size_t count) {
-  // Either way, a longer run's draws extend a shorter one's.
-  draws_.resize(count);
-  if (modulo_) {
-    for (size_t k = 0; k < count; ++k)
-      draws_[k] = static_cast<uint32_t>(k % inputSets_);
-    return;
-  }
-  std::mt19937_64 random(kSeed);
-  std::uniform_int_distribution<uint32_t> uniform(0, inputSets_ - 1);
-  for (uint32_t &draw : draws_)
-    draw = uniform(random);
+uint32_t Inputs::inputSets() const {
+  return inputSets_;
 }
 
-size_t Inputs::size() const {
-  return draws_.size();
-}
-
-void Inputs::load(Accelerator &accelerator, uint32_t batchIndex, size_t sample) const {
+void Inputs::load(Accelerator &accelerator, uint32_t batchIndex, uint32_t s) const {
   accelerator.zero(batchIndex);
   // Each input's tensor of input set s sits at s times its bytes.
-  uint32_t s = draws_[sample];
   for (const Alloc &a : allocs_) {
     std::string path = dir_ + "/" + a.input + ".bin";
     std::ifstream in(path, std::ios::binary);
@@ -75,10 +49,6 @@ void Inputs::load(Accelerator &accelerator, uint32_t batchIndex, size_t sample) 
       throw std::runtime_error("cannot read input set " + std::to_string(s) + "'s tensor from " +
                                path);
   }
-}
-
-const std::vector<uint32_t> &Inputs::draws() const {
-  return draws_;
 }
 
 } // namespace nki

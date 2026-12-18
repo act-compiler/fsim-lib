@@ -28,9 +28,9 @@ add_executable(fsim-nki
   src/isa/TensorScalarReduce.cpp
   src/isa/TensorTensor.cpp
   src/isa/TensorTensorScan.cpp
-  src/samples/BatchLoop.cpp
   src/samples/Inputs.cpp
   src/samples/Outputs.cpp
+  src/samples/Samples.cpp
   src/stablehlo/Module.cpp
   src/trace/Kernel.cpp
   src/trace/Parser.cpp
