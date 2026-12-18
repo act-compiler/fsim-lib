@@ -56,7 +56,7 @@ The benchmarks run in one mode: gen records each case's trace once, and run read
 - Each later batch loads its samples and replays the first's executables.
 - Extra samples pad the last batch to `B`, and every one is simulated and checked.
 - `<outputs>/<name>.bin` holds the output of every simulated sample in order, and `<outputs>/draws.bin` each sample's input-set index as a little-endian uint32, under either `--sampling` value.
-- The loop refuses before the first output byte when the outputs pass half the free space of `--outputs`, or 1 GiB.
+- The loop refuses before the first output byte when the outputs pass half the free space of `--outputs`, or 1 GB.
 - `--trigger`, `--overlap`, `--num-samples` and `--sampling` are the library's knobs.
 - An undecoded instruction kind, a bad record or a refused view fails the run loudly.
 
@@ -150,7 +150,7 @@ These place none:
 The recorder places a tensor without an address:
 
 - It takes the lowest free gap in the arena that fits, first fit.
-- HBM and SBUF align the tensor to its dtype's size, and PSUM to a 2 KiB bank.
+- HBM and SBUF align the tensor to its dtype's size, and PSUM to a 2 KB bank.
 - So a PSUM tensor that fits in one bank never straddles a bank boundary.
 - The inputs come first in HBM.
 - A tensor is released when the kernel drops its handle, and a stack tensor when its scope closes.
@@ -286,14 +286,14 @@ The driver's state is five tensors, with a sixth, `oob`, when the trace's text h
 | state              | type               | what it is                                                                                                                                                                               |
 | ------------------ | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `hbm`              | `ui8[1, hbm]`      | the HBM arena at the header's capacity                                                                                                                                                   |
-| `sbuf`             | `ui8[128, 229376]` | SBUF, 224 KiB per partition                                                                                                                                                              |
-| `psum`             | `ui8[128, 16384]`  | PSUM, 8 banks of 2 KiB per partition                                                                                                                                                     |
+| `sbuf`             | `ui8[128, 229376]` | SBUF, 224 KB per partition                                                                                                                                                               |
+| `psum`             | `ui8[128, 16384]`  | PSUM, 8 banks of 2 KB per partition                                                                                                                                                      |
 | `reduce_regs`      | `f32[128, 1]`      | the activation engine's reduce registers ([nki.isa.activation](https://awsdocs-neuron.readthedocs-hosted.com/en/v2.32.0/nki/api/generated/nki.isa.activation.html))                      |
 | `accumulator_regs` | `f32[128, 1]`      | the Vector Engine's accumulator registers ([nki.isa.tensor_scalar_reduce](https://awsdocs-neuron.readthedocs-hosted.com/en/v2.32.0/nki/api/generated/nki.isa.tensor_scalar_reduce.html)) |
 | `oob`              | `ui8[1]`           | set when a `+s(...)` index clamps to keep its view in its allocation                                                                                                                     |
 
-- SBUF is modelled at the documented 224 KiB per partition.
-- nki's `nl.tile_size.sbuf_fmax_bytes` gives 212984 usable bytes per partition on trn2, 16 KiB and 8 bytes below 224 KiB; the driver checks the documented bound.
+- SBUF is modelled at the documented 224 KB per partition.
+- nki's `nl.tile_size.sbuf_fmax_bytes` gives 212984 usable bytes per partition on trn2, 16 KB and 8 bytes below 224 KB; the driver checks the documented bound.
 
 One instruction is one `semantics` call, which reads its views, computes, and writes its destination view.
 A view is an NKI access pattern over a region of one data model.
@@ -372,9 +372,9 @@ A violation fails the run as `line N: <what>`, naming the record's line, the ten
 The limits are trn2's, from the NKI 2.32 docs:
 
 - An allocation spans at most partitions 0 to 127 of SBUF or PSUM ([memory hierarchy](https://awsdocs-neuron.readthedocs-hosted.com/en/v2.32.0/nki/get-started/about/memory-hierarchy-overview.html#neuroncore-internal-memory)).
-- An SBUF allocation spans at most bytes 0 to 229375 of a partition, the documented 224 KiB ([Trainium2 architecture](https://awsdocs-neuron.readthedocs-hosted.com/en/v2.32.0/nki/guides/architecture/trainium2_arch.html#neuroncore-v3-compute-engine-updates)).
-- A PSUM allocation spans at most bytes 0 to 16383 of a partition, 16 KiB ([Trainium/Inferentia2 architecture](https://awsdocs-neuron.readthedocs-hosted.com/en/v2.32.0/nki/guides/architecture/trainium_inferentia2_arch.html#near-memory-accumulation-in-psum)).
-- An `nc_matmul` dst lies within one 2 KiB PSUM bank per partition ([Trainium/Inferentia2 architecture](https://awsdocs-neuron.readthedocs-hosted.com/en/v2.32.0/nki/guides/architecture/trainium_inferentia2_arch.html#near-memory-accumulation-in-psum)).
+- An SBUF allocation spans at most bytes 0 to 229375 of a partition, the documented 224 KB ([Trainium2 architecture](https://awsdocs-neuron.readthedocs-hosted.com/en/v2.32.0/nki/guides/architecture/trainium2_arch.html#neuroncore-v3-compute-engine-updates)).
+- A PSUM allocation spans at most bytes 0 to 16383 of a partition, 16 KB ([Trainium/Inferentia2 architecture](https://awsdocs-neuron.readthedocs-hosted.com/en/v2.32.0/nki/guides/architecture/trainium_inferentia2_arch.html#near-memory-accumulation-in-psum)).
+- An `nc_matmul` dst lies within one 2 KB PSUM bank per partition ([Trainium/Inferentia2 architecture](https://awsdocs-neuron.readthedocs-hosted.com/en/v2.32.0/nki/guides/architecture/trainium_inferentia2_arch.html#near-memory-accumulation-in-psum)).
 - An `nc_matmul` reads `stationary` and `moving` from SBUF and writes `dst` to PSUM ([nki.isa.nc_matmul](https://awsdocs-neuron.readthedocs-hosted.com/en/v2.32.0/nki/api/generated/nki.isa.nc_matmul.html)).
 
 - The arena bounds hold for every allocation; a kernel-placed one is checked at the kernel's address.
